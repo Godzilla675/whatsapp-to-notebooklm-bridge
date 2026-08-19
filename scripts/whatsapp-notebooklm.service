@@ -1,0 +1,23 @@
+[Unit]
+Description=WhatsApp to NotebookLM Auto PDF Uploader Bridge Daemon
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/whatsapp-notebooklm-bridge
+ExecStart=/usr/bin/npm start
+Restart=always
+RestartSec=10
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOST=0.0.0.0
+EnvironmentFile=-/opt/whatsapp-notebooklm-bridge/.env
+
+# Sandboxing and resource limits
+LimitNOFILE=65536
+KillMode=mixed
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

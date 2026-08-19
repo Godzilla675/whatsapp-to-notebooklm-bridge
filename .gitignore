@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+dist-ssr/
+*.local
+
+# Data directories and secrets
+data/
+.env
+*.log
+
+# Playwright & OS files
+.DS_Store
+Thumbs.db
+test-results/
+playwright-report/
