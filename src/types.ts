@@ -78,6 +78,10 @@ export interface SystemStatus {
     testSuccess?: boolean;
     testError?: string;
   };
+  tunnel?: {
+    active: boolean;
+    publicUrl?: string | null;
+  };
   queue: {
     queuedCount: number;
     uploadingCount: number;

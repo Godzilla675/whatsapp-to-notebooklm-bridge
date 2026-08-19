@@ -5,10 +5,12 @@ import { MappingRepository } from './db/mappingRepository.js';
 import { UploadRepository } from './db/uploadRepository.js';
 import { SettingsRepository } from './db/settingsRepository.js';
 import { LogRepository } from './db/logRepository.js';
+import { AuthRepository } from './db/authRepository.js';
 import { WhatsAppClient } from './whatsapp/client.js';
 import { NotebookLmUploader } from './notebooklm/uploader.js';
 import { QueueWorker } from './notebooklm/queueWorker.js';
 import { BridgeController } from './bridge/bridgeController.js';
+import { TunnelManager } from './tunnel/tunnelManager.js';
 import { createApp } from './server/app.js';
 import { WebSocketManager } from './server/ws.js';
 
@@ -26,6 +28,7 @@ async function bootstrap() {
   const uploadRepo = new UploadRepository(db);
   const settingsRepo = new SettingsRepository(db);
   const logRepo = new LogRepository(db);
+  const authRepo = new AuthRepository(db, config.APP_PASSWORD);
 
   // Sync initial env cookies into settings if set in .env
   if (config.GOOGLE_COOKIES && !settingsRepo.get('google_cookies')) {
@@ -33,6 +36,9 @@ async function bootstrap() {
   }
   if (config.WEBHOOK_URL && !settingsRepo.get('webhook_url')) {
     settingsRepo.set('webhook_url', config.WEBHOOK_URL);
+  }
+  if (config.APP_PASSWORD && !settingsRepo.get('app_password')) {
+    settingsRepo.set('app_password', config.APP_PASSWORD);
   }
 
   // 2. Initialize NotebookLM Uploader & Session
@@ -71,12 +77,21 @@ async function bootstrap() {
     queueWorker,
   });
 
-  // 6. Create Express Web App & HTTP Server
+  // 6. Initialize Cloudflare Remote Tunnel Manager
+  const tunnelManager = new TunnelManager({
+    settingsRepo,
+    logRepo,
+    port: config.PORT,
+    tunnelToken: config.CLOUDFLARE_TUNNEL_TOKEN,
+  });
+
+  // 7. Create Express Web App & HTTP Server
   const app = createApp({
     mappingRepo,
     uploadRepo,
     settingsRepo,
     logRepo,
+    authRepo,
     whatsappClient,
     queueWorker,
     uploader,
@@ -86,16 +101,17 @@ async function bootstrap() {
 
   const server = http.createServer(app);
 
-  // 7. Initialize WebSocket Server
+  // 8. Initialize WebSocket Server with Auth Check
   const wsManager = new WebSocketManager({
     server,
     bridge,
     whatsappClient,
     queueWorker,
     uploadRepo,
+    authRepo,
   });
 
-  // 8. Start Background Services
+  // 9. Start Background Services
   queueWorker.start();
   logRepo.log('info', 'system', 'Bridge daemon started successfully');
 
@@ -103,6 +119,15 @@ async function bootstrap() {
   whatsappClient.connect().catch((err) => {
     console.error('Initial WhatsApp connection attempt error:', err.message);
   });
+
+  // Start Cloudflare Tunnel if enabled or token present
+  if (config.ENABLE_TUNNEL || config.CLOUDFLARE_TUNNEL_TOKEN) {
+    tunnelManager.start().then((url) => {
+      if (url) {
+        console.log(`🌐 Public Tunnel URL: ${url}`);
+      }
+    });
+  }
 
   // Setup periodic file cleanup interval (every 24h)
   setInterval(() => {
@@ -113,15 +138,17 @@ async function bootstrap() {
     }
   }, 24 * 60 * 60 * 1000);
 
-  // 9. Listen on configured port
+  // 10. Listen on configured port
   server.listen(config.PORT, config.HOST, () => {
     console.log(`✅ Web UI & API active at http://${config.HOST === '0.0.0.0' ? 'localhost' : config.HOST}:${config.PORT}`);
+    console.log(`🔒 Device Protection Active: Passcode is ${config.APP_PASSWORD}`);
     console.log('👉 Open your browser to link WhatsApp and configure Group <-> Notebook mappings.');
   });
 
   // Graceful shutdown handling
   const shutdown = async (signal: string) => {
     console.log(`\n🛑 Received ${signal}, shutting down gracefully...`);
+    tunnelManager.stop();
     queueWorker.stop();
     wsManager.close();
     bridge.destroy();

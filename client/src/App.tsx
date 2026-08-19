@@ -13,6 +13,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   FolderSync,
+  Globe,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { Header } from './components/Header.js';
 import { WhatsAppLinkCard } from './components/WhatsAppLinkCard.js';
@@ -21,9 +24,12 @@ import { UploadQueueTable } from './components/UploadQueueTable.js';
 import { ManualUploadModal } from './components/ManualUploadModal.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { LogsViewer } from './components/LogsViewer.js';
+import { LockScreen } from './components/LockScreen.js';
 
 import { useWebSocket } from './hooks/useWebSocket.js';
 import {
+  checkAuth,
+  logoutDevice,
   fetchStatus,
   fetchMappings,
   fetchWhatsAppGroups,
@@ -37,12 +43,28 @@ import {
 } from '../../src/types.js';
 
 export const App: React.FC = () => {
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [mappings, setMappings] = useState<GroupMapping[]>([]);
   const [groups, setGroups] = useState<WhatsAppGroup[]>([]);
   const [uploads, setUploads] = useState<UploadRecord[]>([]);
   const [manualTarget, setManualTarget] = useState<{ id: string; name: string } | null>(null);
+  const [copiedDashboardTunnel, setCopiedDashboardTunnel] = useState(false);
+
+  // Authentication check on mount
+  useEffect(() => {
+    checkAuth().then((res) => {
+      setIsAuthenticated(res.authenticated);
+    });
+
+    const handleUnauthorized = () => {
+      setIsAuthenticated(false);
+    };
+
+    window.addEventListener('auth_unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('auth_unauthorized', handleUnauthorized);
+  }, []);
 
   // Real-time WebSocket hook
   const handleWsEvent = useCallback((type: string, _data: unknown) => {
@@ -100,21 +122,55 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    refreshAll();
-    const interval = setInterval(() => {
-      loadStatus();
-      loadUploads();
-    }, 6000);
-    return () => clearInterval(interval);
-  }, []);
+    if (isAuthenticated) {
+      refreshAll();
+      const interval = setInterval(() => {
+        loadStatus();
+        loadUploads();
+      }, 6000);
+      return () => clearInterval(interval);
+    }
+  }, [isAuthenticated]);
+
+  const handleLockDevice = async () => {
+    await logoutDevice();
+    setIsAuthenticated(false);
+  };
 
   const handleOpenManualFromMapping = (notebookId: string, sourceName: string) => {
     setManualTarget({ id: notebookId, name: sourceName });
     setActiveTab('manual');
   };
 
+  const handleCopyDashboardTunnel = (url: string) => {
+    navigator.clipboard.writeText(url);
+    setCopiedDashboardTunnel(true);
+    setTimeout(() => setCopiedDashboardTunnel(false), 2000);
+  };
+
+  // If auth is verifying, show minimal spinner
+  if (isAuthenticated === null) {
+    return (
+      <div className="min-h-screen bg-zinc-950 flex items-center justify-center">
+        <div className="w-6 h-6 border-2 border-zinc-700 border-t-zinc-200 rounded-full animate-spin"></div>
+      </div>
+    );
+  }
+
+  // If unauthenticated, show LockScreen
+  if (!isAuthenticated) {
+    return (
+      <LockScreen
+        onAuthenticated={() => {
+          setIsAuthenticated(true);
+        }}
+      />
+    );
+  }
+
   const effectiveWaStatus = waStatus.state !== 'disconnected' ? waStatus : status?.whatsapp || waStatus;
   const isGoogleAuth = status?.notebookLM.authenticated ?? false;
+  const publicTunnelUrl = status?.tunnel?.publicUrl || null;
   const effectiveStats = wsStats.totalProcessed > 0 ? wsStats : status?.queue || {
     queuedCount: 0,
     uploadingCount: 0,
@@ -132,6 +188,8 @@ export const App: React.FC = () => {
         waStatus={effectiveWaStatus}
         googleAuthenticated={isGoogleAuth}
         queuedCount={effectiveStats.queuedCount + effectiveStats.uploadingCount}
+        publicTunnelUrl={publicTunnelUrl}
+        onLockDevice={handleLockDevice}
       />
 
       {/* Main Container */}
@@ -139,6 +197,45 @@ export const App: React.FC = () => {
         {/* DASHBOARD TAB */}
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
+            {/* Public Tunnel Banner (if active) */}
+            {publicTunnelUrl && (
+              <div className="p-4 rounded-xl bg-sky-950/40 border border-sky-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-lg bg-sky-900/60 border border-sky-700/60 flex items-center justify-center text-sky-300">
+                    <Globe className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-white">Public Remote Tunnel Active</span>
+                      <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-sky-900/80 text-sky-300 border border-sky-700/80">
+                        HTTPS
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      Access your dashboard from any device worldwide: <span className="font-mono text-sky-300">{publicTunnelUrl}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => handleCopyDashboardTunnel(publicTunnelUrl)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-900/60 hover:bg-sky-800/80 text-sky-200 border border-sky-700/80 text-xs font-mono transition-colors flex-shrink-0"
+                >
+                  {copiedDashboardTunnel ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Copied Link</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Public Link</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
             {/* KPI Metric Cards Grid */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="mono-card p-4 space-y-1">
@@ -351,7 +448,7 @@ export const App: React.FC = () => {
       <footer className="border-t border-zinc-800/60 py-4 bg-zinc-950 text-center text-xs text-zinc-500 font-mono">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>WhatsApp Linked Device × Google NotebookLM Auto PDF Bridge</span>
-          <span className="text-zinc-600">VPS Production Ready • Baileys MD + Headless Playwright</span>
+          <span className="text-zinc-600">Oracle Cloud VM Ready • Device Passcode Protected • Cloudflare Tunnel</span>
         </div>
       </footer>
     </div>

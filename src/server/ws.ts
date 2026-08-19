@@ -1,9 +1,10 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import type { Server } from 'http';
+import type { Server, IncomingMessage } from 'http';
 import { BridgeController } from '../bridge/bridgeController.js';
 import { WhatsAppClient } from '../whatsapp/client.js';
 import { QueueWorker } from '../notebooklm/queueWorker.js';
 import { UploadRepository } from '../db/uploadRepository.js';
+import { AuthRepository } from '../db/authRepository.js';
 
 export interface WebSocketManagerOptions {
   server: Server;
@@ -11,6 +12,7 @@ export interface WebSocketManagerOptions {
   whatsappClient: WhatsAppClient;
   queueWorker: QueueWorker;
   uploadRepo: UploadRepository;
+  authRepo?: AuthRepository;
 }
 
 export class WebSocketManager {
@@ -20,6 +22,7 @@ export class WebSocketManager {
   private whatsappClient: WhatsAppClient;
   private queueWorker: QueueWorker;
   private uploadRepo: UploadRepository;
+  private authRepo?: AuthRepository;
 
   constructor(options: WebSocketManagerOptions) {
     this.wss = new WebSocketServer({ server: options.server, path: '/ws' });
@@ -27,12 +30,42 @@ export class WebSocketManager {
     this.whatsappClient = options.whatsappClient;
     this.queueWorker = options.queueWorker;
     this.uploadRepo = options.uploadRepo;
+    this.authRepo = options.authRepo;
 
     this.init();
   }
 
+  private extractWsToken(req: IncomingMessage): string | null {
+    if (!req.url) return null;
+
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      const queryToken = url.searchParams.get('token');
+      if (queryToken && queryToken.trim()) return queryToken.trim();
+    } catch {
+      // Ignore URL parse error
+    }
+
+    const cookies = req.headers.cookie;
+    if (cookies) {
+      const match = cookies.match(/(?:^|;\s*)bridge_auth_token=([^;]+)/);
+      if (match && match[1]) return match[1].trim();
+    }
+
+    return null;
+  }
+
   private init(): void {
-    this.wss.on('connection', (ws: WebSocket) => {
+    this.wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
+      // Validate authentication if authRepo is enabled
+      if (this.authRepo) {
+        const token = this.extractWsToken(req);
+        if (!token || !this.authRepo.validateToken(token)) {
+          ws.close(4001, 'Unauthorized: Invalid device authentication token');
+          return;
+        }
+      }
+
       this.clients.add(ws);
 
       // Send initial state snapshot upon connection

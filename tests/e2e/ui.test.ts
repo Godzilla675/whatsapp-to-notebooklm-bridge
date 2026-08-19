@@ -10,6 +10,7 @@ import { MappingRepository } from '../../src/db/mappingRepository.js';
 import { UploadRepository } from '../../src/db/uploadRepository.js';
 import { SettingsRepository } from '../../src/db/settingsRepository.js';
 import { LogRepository } from '../../src/db/logRepository.js';
+import { AuthRepository } from '../../src/db/authRepository.js';
 import { BridgeController } from '../../src/bridge/bridgeController.js';
 import type { WhatsAppClient } from '../../src/whatsapp/client.js';
 import type { QueueWorker } from '../../src/notebooklm/queueWorker.js';
@@ -35,6 +36,7 @@ describe('E2E Mono UI Browser & User Flow Tests', () => {
     const uploadRepo = new UploadRepository(db);
     const settingsRepo = new SettingsRepository(db);
     const logRepo = new LogRepository(db);
+    const authRepo = new AuthRepository(db, '159357258654');
 
     const mockWhatsAppClient = Object.assign(new EventEmitter(), {
       getStatus: () => ({ state: 'qr_ready', qrCode: 'data:image/png;base64,mockqr' }),
@@ -82,6 +84,7 @@ describe('E2E Mono UI Browser & User Flow Tests', () => {
       uploadRepo,
       settingsRepo,
       logRepo,
+      authRepo,
       whatsappClient: mockWhatsAppClient,
       queueWorker: mockQueueWorker,
       uploader: mockUploader,
@@ -106,9 +109,17 @@ describe('E2E Mono UI Browser & User Flow Tests', () => {
     if (fs.existsSync(E2E_DB)) fs.unlinkSync(E2E_DB);
   });
 
-  it('should load dashboard and render Mono UI branding correctly', async () => {
+  it('should authenticate with passcode 159357258654, unlock, and render Mono UI dashboard', async () => {
     await page.goto(`http://127.0.0.1:${PORT}`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1000);
+
+    // Initial lock screen
+    expect(await page.textContent('body')).toContain('Device Verification');
+
+    // Enter passcode
+    await page.fill('input[type="password"]', '159357258654');
+    await page.click('button[type="submit"]:has-text("Unlock")');
+    await page.waitForTimeout(1500);
 
     const title = await page.textContent('body');
     expect(title).toContain('NOTEBOOKLM');

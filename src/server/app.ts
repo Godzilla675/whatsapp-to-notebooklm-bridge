@@ -6,11 +6,14 @@ import { MappingRepository } from '../db/mappingRepository.js';
 import { UploadRepository } from '../db/uploadRepository.js';
 import { SettingsRepository } from '../db/settingsRepository.js';
 import { LogRepository } from '../db/logRepository.js';
+import { AuthRepository } from '../db/authRepository.js';
 import { WhatsAppClient } from '../whatsapp/client.js';
 import { QueueWorker } from '../notebooklm/queueWorker.js';
 import { NotebookLmUploader } from '../notebooklm/uploader.js';
 import { BridgeController } from '../bridge/bridgeController.js';
 
+import { createAuthMiddleware } from './middleware/authMiddleware.js';
+import { createAuthRoutes } from './routes/authRoutes.js';
 import { createStatusRoutes } from './routes/statusRoutes.js';
 import { createWhatsAppRoutes } from './routes/whatsappRoutes.js';
 import { createMappingRoutes } from './routes/mappingRoutes.js';
@@ -23,6 +26,7 @@ export interface AppDependencies {
   uploadRepo: UploadRepository;
   settingsRepo: SettingsRepository;
   logRepo: LogRepository;
+  authRepo?: AuthRepository;
   whatsappClient: WhatsAppClient;
   queueWorker: QueueWorker;
   uploader: NotebookLmUploader;
@@ -36,6 +40,16 @@ export function createApp(deps: AppDependencies): Express {
   app.use(cors());
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
+
+  // Initialize AuthRepository if not explicitly provided
+  const authRepo = deps.authRepo;
+
+  // Mount public Auth routes
+  if (authRepo) {
+    app.use('/api/auth', createAuthRoutes({ authRepo }));
+    // Protect all other /api routes
+    app.use(createAuthMiddleware(authRepo));
+  }
 
   // Mount API routes
   app.use('/api/status', createStatusRoutes(deps));

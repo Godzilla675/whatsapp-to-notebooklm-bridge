@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { WhatsAppStatus } from '../../../src/types.js';
+import { getAuthToken } from '../api/client.js';
 
 export interface UseWebSocketReturn {
   isConnected: boolean;
@@ -37,7 +38,9 @@ export function useWebSocket(onEvent?: (type: string, data: unknown) => void): U
   const connect = useCallback(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
-    const wsUrl = `${protocol}//${host}/ws`;
+    const token = getAuthToken();
+    const query = token ? `?token=${encodeURIComponent(token)}` : '';
+    const wsUrl = `${protocol}//${host}/ws${query}`;
 
     try {
       const ws = new WebSocket(wsUrl);
@@ -47,8 +50,13 @@ export function useWebSocket(onEvent?: (type: string, data: unknown) => void): U
         setIsConnected(true);
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         setIsConnected(false);
+        if (event.code === 4001) {
+          // Token expired or invalid
+          console.warn('WebSocket unauthorized. Re-authentication required.');
+          return;
+        }
         // Attempt reconnect after 3 seconds
         setTimeout(connect, 3000);
       };

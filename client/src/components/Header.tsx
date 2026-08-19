@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Smartphone,
   BookOpen,
@@ -11,6 +11,10 @@ import {
   CheckCircle2,
   AlertCircle,
   QrCode,
+  Globe,
+  Lock,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { WhatsAppStatus } from '../../../src/types.js';
 
@@ -20,6 +24,8 @@ interface HeaderProps {
   waStatus: WhatsAppStatus;
   googleAuthenticated: boolean;
   queuedCount: number;
+  publicTunnelUrl?: string | null;
+  onLockDevice?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -28,7 +34,17 @@ export const Header: React.FC<HeaderProps> = ({
   waStatus,
   googleAuthenticated,
   queuedCount,
+  publicTunnelUrl,
+  onLockDevice,
 }) => {
+  const [copiedTunnel, setCopiedTunnel] = useState(false);
+
+  const handleCopyTunnel = (url: string) => {
+    navigator.clipboard.writeText(url);
+    setCopiedTunnel(true);
+    setTimeout(() => setCopiedTunnel(false), 2000);
+  };
+
   const getWaBadge = () => {
     switch (waStatus.state) {
       case 'connected':
@@ -131,8 +147,25 @@ export const Header: React.FC<HeaderProps> = ({
             })}
           </nav>
 
-          {/* Status Indicators */}
+          {/* Status Indicators & Tunnel Pill */}
           <div className="flex items-center gap-2.5">
+            {/* Public Tunnel Pill */}
+            {publicTunnelUrl && (
+              <button
+                onClick={() => handleCopyTunnel(publicTunnelUrl)}
+                title="Click to copy public remote URL"
+                className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-sky-950/80 text-sky-300 border border-sky-800/80 hover:bg-sky-900/40 transition-colors"
+              >
+                <Globe className="w-3.5 h-3.5 text-sky-400" />
+                <span>Remote URL</span>
+                {copiedTunnel ? (
+                  <Check className="w-3 h-3 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3 h-3 text-sky-400" />
+                )}
+              </button>
+            )}
+
             {getWaBadge()}
 
             {googleAuthenticated ? (
@@ -146,7 +179,17 @@ export const Header: React.FC<HeaderProps> = ({
                 className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-amber-950/80 text-amber-400 border border-amber-800/60 hover:bg-amber-900/40 transition-colors"
               >
                 <AlertCircle className="w-3.5 h-3.5" />
-                Google: Needs Setup
+                Google: Setup
+              </button>
+            )}
+
+            {onLockDevice && (
+              <button
+                onClick={onLockDevice}
+                title="Lock Device / Sign out"
+                className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-800 transition-colors"
+              >
+                <Lock className="w-3.5 h-3.5" />
               </button>
             )}
           </div>

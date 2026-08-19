@@ -7,11 +7,14 @@ import {
   RotateCw,
   Bell,
   Trash2,
-  ExternalLink,
+  Globe,
   Shield,
   HelpCircle,
+  Copy,
+  Check,
+  Lock,
 } from 'lucide-react';
-import { fetchSettings, saveSettings, verifyGoogleSession } from '../api/client.js';
+import { fetchSettings, saveSettings, verifyGoogleSession, toggleTunnel } from '../api/client.js';
 
 interface SettingsModalProps {
   onSaved?: () => void;
@@ -22,9 +25,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSaved }) => {
   const [autoPurgeDays, setAutoPurgeDays] = useState('7');
   const [webhookUrl, setWebhookUrl] = useState('');
   const [playwrightHeadless, setPlaywrightHeadless] = useState(true);
+  const [appPassword, setAppPassword] = useState('159357258654');
+  const [tunnelActive, setTunnelActive] = useState(false);
+  const [publicTunnelUrl, setPublicTunnelUrl] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [tunnelLoading, setTunnelLoading] = useState(false);
+  const [copiedTunnel, setCopiedTunnel] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [verifyResult, setVerifyResult] = useState<{
@@ -42,6 +50,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSaved }) => {
       if (data.google_cookies) setGoogleCookies(String(data.google_cookies));
       if (data.auto_purge_days) setAutoPurgeDays(String(data.auto_purge_days));
       if (data.webhook_url) setWebhookUrl(String(data.webhook_url));
+      if (data.app_password) setAppPassword(String(data.app_password));
+      if (data.public_tunnel_url) setPublicTunnelUrl(String(data.public_tunnel_url));
+      if (data.tunnel_active !== undefined) setTunnelActive(Boolean(data.tunnel_active));
       if (data.playwright_headless !== undefined) {
         setPlaywrightHeadless(data.playwright_headless === 'true' || data.playwright_headless === true);
       }
@@ -61,6 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSaved }) => {
         google_cookies: googleCookies,
         auto_purge_days: autoPurgeDays,
         webhook_url: webhookUrl,
+        app_password: appPassword,
         playwright_headless: String(playwrightHeadless),
       });
       setSaveSuccess(true);
@@ -71,6 +83,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSaved }) => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleToggleTunnel = async () => {
+    setTunnelLoading(true);
+    try {
+      const res = await toggleTunnel(!tunnelActive);
+      setTunnelActive(res.active);
+      setPublicTunnelUrl(res.publicUrl);
+      if (onSaved) onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setTunnelLoading(false);
+    }
+  };
+
+  const handleCopyTunnel = (url: string) => {
+    navigator.clipboard.writeText(url);
+    setCopiedTunnel(true);
+    setTimeout(() => setCopiedTunnel(false), 2000);
   };
 
   const handleVerify = async () => {
@@ -96,10 +128,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSaved }) => {
       <div>
         <h2 className="text-base font-semibold text-white flex items-center gap-2">
           <Settings className="w-4 h-4 text-zinc-400" />
-          Bridge Configuration & Google Auth
+          Bridge Configuration & Security
         </h2>
         <p className="text-xs text-zinc-400 mt-1">
-          Manage Google authentication credentials for NotebookLM and automated background maintenance rules.
+          Manage remote access tunnels, device passcode security, Google authentication, and storage maintenance.
         </p>
       </div>
 
@@ -118,6 +150,91 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSaved }) => {
       )}
 
       <form onSubmit={handleSave} className="space-y-6 text-xs">
+        {/* Remote Access / Cloudflare Tunnel */}
+        <div className="bg-zinc-900/40 p-5 rounded-xl border border-zinc-800 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <Globe className="w-4 h-4 text-sky-400" />
+                Remote Access & Public HTTPS Tunnel
+              </h3>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                Exposes the Web UI securely via Cloudflare without opening router ports or firewall rules on your VPS.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleToggleTunnel}
+              disabled={tunnelLoading}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-mono text-[11px] border transition-colors ${
+                tunnelActive
+                  ? 'bg-rose-950/80 text-rose-300 border-rose-800 hover:bg-rose-900/40'
+                  : 'bg-sky-950/80 text-sky-300 border-sky-800 hover:bg-sky-900/40'
+              }`}
+            >
+              {tunnelLoading ? (
+                <RotateCw className="w-3 h-3 animate-spin" />
+              ) : (
+                <Globe className="w-3 h-3" />
+              )}
+              <span>{tunnelActive ? 'Stop Tunnel' : 'Start Remote Tunnel'}</span>
+            </button>
+          </div>
+
+          {publicTunnelUrl && (
+            <div className="p-3.5 bg-zinc-950 border border-zinc-800 rounded-lg flex items-center justify-between gap-3">
+              <div className="truncate">
+                <div className="text-[10px] text-zinc-500 font-mono uppercase">Live Public URL</div>
+                <a
+                  href={publicTunnelUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-mono text-sky-400 hover:underline truncate block"
+                >
+                  {publicTunnelUrl}
+                </a>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyTunnel(publicTunnelUrl)}
+                className="p-2 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition-colors flex-shrink-0"
+                title="Copy Public Link"
+              >
+                {copiedTunnel ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Device Passcode Security */}
+        <div className="bg-zinc-900/40 p-5 rounded-xl border border-zinc-800 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Lock className="w-4 h-4 text-zinc-400" />
+              Device Access Passcode
+            </h3>
+            <p className="text-[11px] text-zinc-400 mt-0.5">
+              Required for any new device accessing the Web UI. Once authenticated, devices are remembered permanently.
+            </p>
+          </div>
+
+          <div>
+            <label className="block font-medium text-zinc-300 mb-1">
+              Master Access Passcode
+            </label>
+            <input
+              type="text"
+              value={appPassword}
+              onChange={(e) => setAppPassword(e.target.value)}
+              className="w-64 px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-white font-mono placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500"
+            />
+            <p className="text-[11px] text-zinc-500 mt-1 font-mono">
+              Default: <code>159357258654</code>
+            </p>
+          </div>
+        </div>
+
         {/* Google Authentication Section */}
         <div className="bg-zinc-900/40 p-5 rounded-xl border border-zinc-800 space-y-4">
           <div className="flex items-center justify-between">

@@ -3,6 +3,7 @@ import { WhatsAppClient } from '../../whatsapp/client.js';
 import { UploadRepository } from '../../db/uploadRepository.js';
 import { SettingsRepository } from '../../db/settingsRepository.js';
 import { NotebookLmUploader } from '../../notebooklm/uploader.js';
+import { TunnelManager } from '../../tunnel/tunnelManager.js';
 import { SystemStatus } from '../../types.js';
 
 export function createStatusRoutes(deps: {
@@ -10,6 +11,7 @@ export function createStatusRoutes(deps: {
   uploadRepo: UploadRepository;
   settingsRepo: SettingsRepository;
   uploader: NotebookLmUploader;
+  tunnelManager?: TunnelManager;
 }): Router {
   const router = Router();
 
@@ -24,6 +26,8 @@ export function createStatusRoutes(deps: {
       const memory = process.memoryUsage();
       const memoryUsageMb = Math.round(memory.heapUsed / 1024 / 1024);
 
+      const publicTunnelUrl = deps.tunnelManager?.getPublicUrl() || deps.settingsRepo.get('public_tunnel_url') || null;
+
       const statusPayload: SystemStatus = {
         whatsapp: waStatus,
         notebookLM: {
@@ -33,6 +37,10 @@ export function createStatusRoutes(deps: {
           lastTested: deps.settingsRepo.get('google_last_tested') || undefined,
           testSuccess: deps.settingsRepo.get('google_test_success') === 'true',
           testError: deps.settingsRepo.get('google_test_error') || undefined,
+        },
+        tunnel: {
+          active: !!publicTunnelUrl && (deps.tunnelManager?.isRunning() ?? true),
+          publicUrl: publicTunnelUrl,
         },
         queue: queueStats,
         system: {
