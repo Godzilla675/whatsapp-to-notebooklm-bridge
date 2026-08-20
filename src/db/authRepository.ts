@@ -24,14 +24,11 @@ export class AuthRepository {
     const row = stmt.get('app_password') as { value: string } | undefined;
     const expected = row ? row.value : this.masterPassword;
 
-    // Constant-time buffer comparison to prevent timing attacks
-    const inputBuf = Buffer.from(inputPassword);
-    const expectedBuf = Buffer.from(expected);
+    // Fixed-length SHA-256 digest comparison to prevent timing & length enumeration attacks
+    const inputHash = crypto.createHash('sha256').update(inputPassword, 'utf8').digest();
+    const expectedHash = crypto.createHash('sha256').update(expected, 'utf8').digest();
 
-    if (inputBuf.length !== expectedBuf.length) {
-      return false;
-    }
-    return crypto.timingSafeEqual(inputBuf, expectedBuf);
+    return crypto.timingSafeEqual(inputHash, expectedHash);
   }
 
   public createSession(deviceName = 'Unknown Device', ipAddress = ''): SessionRecord {

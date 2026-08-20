@@ -130,6 +130,31 @@ export class UploadRepository {
     return (stmt.get() as UploadRecord) || null;
   }
 
+  public claimNextQueued(): UploadRecord | null {
+    const selectStmt = this.db.prepare(`
+      SELECT id FROM uploads 
+      WHERE status = 'queued' 
+      ORDER BY created_at ASC 
+      LIMIT 1
+    `);
+    
+    const updateStmt = this.db.prepare(`
+      UPDATE uploads 
+      SET status = 'uploading', attempts = attempts + 1 
+      WHERE id = ? AND status = 'queued'
+    `);
+
+    const claimTx = this.db.transaction(() => {
+      const row = selectStmt.get() as { id: number } | undefined;
+      if (!row) return null;
+      const res = updateStmt.run(row.id);
+      if (res.changes === 0) return null;
+      return this.findById(row.id);
+    });
+
+    return claimTx();
+  }
+
   public getStats(): {
     queuedCount: number;
     uploadingCount: number;

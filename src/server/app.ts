@@ -41,14 +41,22 @@ export function createApp(deps: AppDependencies): Express {
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  // Initialize AuthRepository if not explicitly provided
+  // Standard Security Headers for XSS / framing protection
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    next();
+  });
+
+  // Initialize AuthRepository if provided
   const authRepo = deps.authRepo;
 
-  // Mount public Auth routes
+  // Protect API routes with AuthMiddleware (whitelisting /api/auth/login and /api/auth/check)
   if (authRepo) {
-    app.use('/api/auth', createAuthRoutes({ authRepo }));
-    // Protect all other /api routes
     app.use(createAuthMiddleware(authRepo));
+    app.use('/api/auth', createAuthRoutes({ authRepo }));
   }
 
   // Mount API routes

@@ -44,7 +44,23 @@ import {
 
 export const App: React.FC = () => {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTabState] = useState<string>(() => {
+    try {
+      return localStorage.getItem('bridge_active_tab') || 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
+
+  const setActiveTab = (tab: string) => {
+    setActiveTabState(tab);
+    try {
+      localStorage.setItem('bridge_active_tab', tab);
+    } catch {
+      // Ignore storage error
+    }
+  };
+
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [mappings, setMappings] = useState<GroupMapping[]>([]);
   const [groups, setGroups] = useState<WhatsAppGroup[]>([]);

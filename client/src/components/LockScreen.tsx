@@ -11,9 +11,9 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onAuthenticated }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!password.trim()) return;
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!password.trim() || loading) return;
 
     setLoading(true);
     setError(null);
@@ -30,16 +30,24 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onAuthenticated }) => {
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (error) setError(null);
+    if (e.key === 'Enter' || e.keyCode === 13) {
+      e.preventDefault();
+      handleSubmit();
+    }
+  };
+
   const handleKeypadClick = (digit: string) => {
+    setError(null);
     if (password.length < 24) {
       setPassword((prev) => prev + digit);
-      setError(null);
     }
   };
 
   const handleBackspace = () => {
-    setPassword((prev) => prev.slice(0, -1));
     setError(null);
+    setPassword((prev) => prev.slice(0, -1));
   };
 
   return (
@@ -66,7 +74,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onAuthenticated }) => {
         {/* Lock Card */}
         <div className="mono-card p-6 space-y-5 bg-zinc-900/50 backdrop-blur-xl border border-zinc-800 shadow-2xl">
           {error && (
-            <div className="p-3 bg-rose-950/60 border border-rose-800 rounded-lg text-xs text-rose-300 flex items-center gap-2">
+            <div className="p-3 bg-rose-950/60 border border-rose-800 rounded-lg text-xs text-rose-300 flex items-center gap-2 animate-in fade-in duration-200">
               <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
               <span>{error}</span>
             </div>
@@ -87,19 +95,22 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onAuthenticated }) => {
                     setPassword(e.target.value);
                     setError(null);
                   }}
-                  className="w-full px-3.5 py-2.5 text-center text-sm font-mono tracking-widest bg-zinc-950 border border-zinc-800 rounded-lg text-white placeholder:text-zinc-700 placeholder:tracking-normal focus:outline-none focus:border-zinc-500"
+                  onKeyDown={handleKeyDown}
+                  onPaste={() => setError(null)}
+                  className="w-full px-3.5 py-3 text-center text-base font-mono tracking-widest bg-zinc-950 border border-zinc-800 rounded-lg text-white placeholder:text-zinc-700 placeholder:tracking-normal focus:outline-none focus:border-zinc-500 transition-colors"
                 />
               </div>
             </div>
 
-            {/* Visual PIN Pad Buttons for easy mobile entry */}
-            <div className="grid grid-cols-3 gap-2 pt-1">
+            {/* Visual PIN Pad Buttons with minimum 44px touch targets for mobile accessibility */}
+            <div className="grid grid-cols-3 gap-2.5 pt-1">
               {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
                 <button
                   key={digit}
                   type="button"
                   onClick={() => handleKeypadClick(digit)}
-                  className="h-10 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-sm font-mono text-zinc-200 transition-colors active:scale-95"
+                  aria-label={`Digit ${digit}`}
+                  className="h-11 min-h-[44px] rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-base font-mono text-zinc-200 transition-all active:scale-95 flex items-center justify-center select-none"
                 >
                   {digit}
                 </button>
@@ -107,21 +118,25 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onAuthenticated }) => {
               <button
                 type="button"
                 onClick={handleBackspace}
-                className="h-10 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-mono text-zinc-400 transition-colors active:scale-95"
+                aria-label="Delete digit"
+                className="h-11 min-h-[44px] rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-mono text-zinc-400 transition-all active:scale-95 flex items-center justify-center select-none"
               >
                 DEL
               </button>
               <button
                 type="button"
                 onClick={() => handleKeypadClick('0')}
-                className="h-10 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-sm font-mono text-zinc-200 transition-colors active:scale-95"
+                aria-label="Digit 0"
+                className="h-11 min-h-[44px] rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-base font-mono text-zinc-200 transition-all active:scale-95 flex items-center justify-center select-none"
               >
                 0
               </button>
               <button
-                type="submit"
+                type="button"
+                onClick={() => handleSubmit()}
                 disabled={loading || !password.trim()}
-                className="h-10 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-bold text-xs flex items-center justify-center transition-colors disabled:opacity-40"
+                aria-label="Submit passcode"
+                className="h-11 min-h-[44px] rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-bold text-xs flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 select-none shadow-sm"
               >
                 <ArrowRight className="w-4 h-4" />
               </button>
@@ -130,7 +145,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onAuthenticated }) => {
             <button
               type="submit"
               disabled={loading || !password.trim()}
-              className="w-full py-2.5 px-4 bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-40 shadow-sm"
+              className="w-full py-3 px-4 min-h-[44px] bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs rounded-lg transition-all flex items-center justify-center gap-2 disabled:opacity-40 shadow-sm active:scale-[0.99]"
             >
               <span>{loading ? 'Authenticating Device...' : 'Unlock & Remember Device'}</span>
             </button>
@@ -145,3 +160,4 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onAuthenticated }) => {
     </div>
   );
 };
+

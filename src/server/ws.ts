@@ -38,6 +38,7 @@ export class WebSocketManager {
   private extractWsToken(req: IncomingMessage): string | null {
     if (!req.url) return null;
 
+    // 1. Query parameter: ?token=<token>
     try {
       const url = new URL(req.url, 'http://localhost');
       const queryToken = url.searchParams.get('token');
@@ -46,10 +47,30 @@ export class WebSocketManager {
       // Ignore URL parse error
     }
 
+    // 2. Cookie: bridge_auth_token=<token>
     const cookies = req.headers.cookie;
     if (cookies) {
       const match = cookies.match(/(?:^|;\s*)bridge_auth_token=([^;]+)/);
       if (match && match[1]) return match[1].trim();
+    }
+
+    // 3. Authorization header: Bearer <token>
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      return authHeader.substring(7).trim();
+    }
+
+    // 4. Custom header: x-auth-token
+    const customHeader = req.headers['x-auth-token'];
+    if (typeof customHeader === 'string' && customHeader.trim()) {
+      return customHeader.trim();
+    }
+
+    // 5. Sec-WebSocket-Protocol (often used by browser clients to pass auth tokens)
+    const wsProtocols = req.headers['sec-websocket-protocol'];
+    if (typeof wsProtocols === 'string' && wsProtocols.trim()) {
+      const parts = wsProtocols.split(',').map((p) => p.trim());
+      if (parts.length > 0 && parts[0]) return parts[0];
     }
 
     return null;

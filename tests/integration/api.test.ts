@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import request from 'supertest';
-import fs from 'fs';
-import path from 'path';
 import EventEmitter from 'events';
 import { DatabaseManager } from '../../src/db/database.js';
 import { MappingRepository } from '../../src/db/mappingRepository.js';
@@ -14,8 +12,6 @@ import type { WhatsAppClient } from '../../src/whatsapp/client.js';
 import type { QueueWorker } from '../../src/notebooklm/queueWorker.js';
 import type { NotebookLmUploader } from '../../src/notebooklm/uploader.js';
 import type { Express } from 'express';
-
-const TEST_DB = path.resolve(process.cwd(), './data/test_api.db');
 
 describe('REST API Endpoints (TDD)', () => {
   let dbManager: DatabaseManager;
@@ -30,10 +26,7 @@ describe('REST API Endpoints (TDD)', () => {
   let app: Express;
 
   beforeEach(() => {
-    if (fs.existsSync(TEST_DB)) {
-      fs.unlinkSync(TEST_DB);
-    }
-    dbManager = new DatabaseManager(TEST_DB);
+    dbManager = new DatabaseManager(':memory:');
     dbManager.init();
     const db = dbManager.getDb();
 
@@ -97,9 +90,6 @@ describe('REST API Endpoints (TDD)', () => {
   afterEach(() => {
     bridge.destroy();
     dbManager.close();
-    if (fs.existsSync(TEST_DB)) {
-      fs.unlinkSync(TEST_DB);
-    }
   });
 
   it('GET /api/status - returns comprehensive system health', async () => {

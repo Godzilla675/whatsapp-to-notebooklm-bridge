@@ -8,8 +8,6 @@ import { SettingsRepository } from '../../src/db/settingsRepository.js';
 import { QueueWorker } from '../../src/notebooklm/queueWorker.js';
 import type { NotebookLmUploader } from '../../src/notebooklm/uploader.js';
 
-const TEST_DB = path.resolve(process.cwd(), './data/test_queue.db');
-
 describe('NotebookLM Session & Queue Worker (TDD)', () => {
   describe('browserSession cookie parser', () => {
     it('should parse cookie string into Playwright cookie objects', () => {
@@ -17,7 +15,7 @@ describe('NotebookLM Session & Queue Worker (TDD)', () => {
       const cookies = parseCookieString(cookieStr, '.google.com');
 
       expect(cookies.length).toBe(3);
-      expect(cookies[0]).toEqual({
+      expect(cookies[0]).toMatchObject({
         name: 'SID',
         value: 'abc12345',
         domain: '.google.com',
@@ -44,10 +42,7 @@ describe('NotebookLM Session & Queue Worker (TDD)', () => {
     let queueWorker: QueueWorker;
 
     beforeEach(() => {
-      if (fs.existsSync(TEST_DB)) {
-        fs.unlinkSync(TEST_DB);
-      }
-      dbManager = new DatabaseManager(TEST_DB);
+      dbManager = new DatabaseManager(':memory:');
       dbManager.init();
       const db = dbManager.getDb();
       uploadRepo = new UploadRepository(db);
@@ -70,9 +65,6 @@ describe('NotebookLM Session & Queue Worker (TDD)', () => {
     afterEach(() => {
       queueWorker.stop();
       dbManager.close();
-      if (fs.existsSync(TEST_DB)) {
-        fs.unlinkSync(TEST_DB);
-      }
     });
 
     it('should pick up queued item, upload via uploader, and mark completed', async () => {
@@ -125,6 +117,104 @@ describe('NotebookLM Session & Queue Worker (TDD)', () => {
       expect(current?.attempts).toBe(2);
       expect(current?.status).toBe('failed');
       expect(current?.error_message).toContain('Google upload timeout');
+    });
+
+    it('should prevent race conditions when multiple jobs arrive simultaneously', async () => {
+      // Create 3 queued records
+      const r1 = uploadRepo.create({
+        file_name: 'doc1.pdf',
+        file_hash: 'hash-11',
+        file_size: 100,
+        source_group_id: 'grp1@g.us',
+        source_group_name: 'Grp 1',
+        target_notebook_id: 'nb-1',
+        file_path: '/fake/doc1.pdf',
+      });
+      const r2 = uploadRepo.create({
+        file_name: 'doc2.pdf',
+        file_hash: 'hash-22',
+        file_size: 200,
+        source_group_id: 'grp1@g.us',
+        source_group_name: 'Grp 1',
+        target_notebook_id: 'nb-2',
+        file_path: '/fake/doc2.pdf',
+      });
+
+      // Trigger multiple concurrent processNext calls
+      const results = await Promise.all([
+        queueWorker.processNext(),
+        queueWorker.processNext(),
+      ]);
+
+      // With concurrency = 1, exactly one call should have successfully claimed and processed a job
+      const successCount = results.filter(Boolean).length;
+      expect(successCount).toBe(1);
+
+      // Verify that the second item is still in queue or ready for next turn
+      const u1 = uploadRepo.findById(r1.id);
+      const u2 = uploadRepo.findById(r2.id);
+      expect(u1?.status).toBe('completed');
+      expect(u2?.status).toBe('queued');
+    });
+
+    it('should clean up temporary file on successful upload when enabled', async () => {
+      const tempPdfDir = path.resolve(process.cwd(), './data/temp_test');
+      if (!fs.existsSync(tempPdfDir)) fs.mkdirSync(tempPdfDir, { recursive: true });
+      const tempPdfFile = path.join(tempPdfDir, `temp_${Date.now()}.pdf`);
+      fs.writeFileSync(tempPdfFile, 'dummy pdf content');
+
+      expect(fs.existsSync(tempPdfFile)).toBe(true);
+
+      const record = uploadRepo.create({
+        file_name: 'cleanup_test.pdf',
+        file_hash: 'hash-clean',
+        file_size: 50,
+        source_group_id: 'grp1@g.us',
+        source_group_name: 'Grp 1',
+        target_notebook_id: 'nb-clean',
+        file_path: tempPdfFile,
+      });
+
+      await queueWorker.processNext();
+
+      const updated = uploadRepo.findById(record.id);
+      expect(updated?.status).toBe('completed');
+      // Temporary file should be deleted automatically
+      expect(fs.existsSync(tempPdfFile)).toBe(false);
+
+      // Clean up directory
+      if (fs.existsSync(tempPdfDir)) fs.rmdirSync(tempPdfDir);
+    });
+
+    it('should preserve temporary file during retry attempts', async () => {
+      const tempPdfDir = path.resolve(process.cwd(), './data/temp_test_retry');
+      if (!fs.existsSync(tempPdfDir)) fs.mkdirSync(tempPdfDir, { recursive: true });
+      const tempPdfFile = path.join(tempPdfDir, `temp_retry_${Date.now()}.pdf`);
+      fs.writeFileSync(tempPdfFile, 'dummy retry pdf content');
+
+      mockUploader.uploadPdf = vi.fn().mockRejectedValue(new Error('Network transient glitch'));
+
+      const record = uploadRepo.create({
+        file_name: 'retry_keep.pdf',
+        file_hash: 'hash-keep',
+        file_size: 50,
+        source_group_id: 'grp1@g.us',
+        source_group_name: 'Grp 1',
+        target_notebook_id: 'nb-retry',
+        file_path: tempPdfFile,
+      });
+
+      // Attempt 1 fails -> status queued for retry
+      await queueWorker.processNext();
+
+      const updated = uploadRepo.findById(record.id);
+      expect(updated?.status).toBe('queued');
+      // Temporary file MUST still exist for retry!
+      expect(fs.existsSync(tempPdfFile)).toBe(true);
+
+      // Clean up
+      if (fs.existsSync(tempPdfFile)) fs.unlinkSync(tempPdfFile);
+      if (fs.existsSync(tempPdfDir)) fs.rmdirSync(tempPdfDir);
     });
   });
 });

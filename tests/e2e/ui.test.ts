@@ -12,23 +12,20 @@ import { SettingsRepository } from '../../src/db/settingsRepository.js';
 import { LogRepository } from '../../src/db/logRepository.js';
 import { AuthRepository } from '../../src/db/authRepository.js';
 import { BridgeController } from '../../src/bridge/bridgeController.js';
+import type { AddressInfo } from 'net';
 import type { WhatsAppClient } from '../../src/whatsapp/client.js';
 import type { QueueWorker } from '../../src/notebooklm/queueWorker.js';
 import type { NotebookLmUploader } from '../../src/notebooklm/uploader.js';
-
-const E2E_DB = path.resolve(process.cwd(), './data/e2e_test.db');
-const PORT = 3088;
 
 describe('E2E Mono UI Browser & User Flow Tests', () => {
   let server: http.Server;
   let browser: Browser;
   let page: Page;
   let dbManager: DatabaseManager;
+  let port: number;
 
   beforeAll(async () => {
-    if (fs.existsSync(E2E_DB)) fs.unlinkSync(E2E_DB);
-
-    dbManager = new DatabaseManager(E2E_DB);
+    dbManager = new DatabaseManager(':memory:');
     dbManager.init();
     const db = dbManager.getDb();
 
@@ -92,7 +89,8 @@ describe('E2E Mono UI Browser & User Flow Tests', () => {
     });
 
     server = http.createServer(app);
-    await new Promise<void>((resolve) => server.listen(PORT, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    port = (server.address() as AddressInfo).port;
 
     browser = await chromium.launch({
       headless: true,
@@ -106,11 +104,10 @@ describe('E2E Mono UI Browser & User Flow Tests', () => {
     if (browser) await browser.close();
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
     if (dbManager) dbManager.close();
-    if (fs.existsSync(E2E_DB)) fs.unlinkSync(E2E_DB);
   });
 
   it('should authenticate with passcode 159357258654, unlock, and render Mono UI dashboard', async () => {
-    await page.goto(`http://127.0.0.1:${PORT}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`http://127.0.0.1:${port}`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1000);
 
     // Initial lock screen

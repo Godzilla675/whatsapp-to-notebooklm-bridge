@@ -12,6 +12,7 @@ RestartSec=10
 Environment=NODE_ENV=production
 Environment=PORT=3000
 Environment=HOST=0.0.0.0
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-/opt/whatsapp-notebooklm-bridge/.env
 
 # Sandboxing and resource limits

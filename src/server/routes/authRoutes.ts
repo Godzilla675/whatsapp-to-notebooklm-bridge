@@ -80,5 +80,35 @@ export function createAuthRoutes(deps: { authRepo: AuthRepository }): Router {
     }
   });
 
+  router.post('/sessions/revoke-all', (_req, res) => {
+    try {
+      deps.authRepo.revokeAllSessions();
+      res.clearCookie('bridge_auth_token');
+      res.json({ success: true, message: 'All active device sessions revoked' });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  router.delete('/sessions', (_req, res) => {
+    try {
+      deps.authRepo.revokeAllSessions();
+      res.clearCookie('bridge_auth_token');
+      res.json({ success: true, message: 'All active device sessions revoked' });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  router.delete('/sessions/:token', (req, res) => {
+    try {
+      const { token } = req.params;
+      const revoked = deps.authRepo.revokeSession(token);
+      res.json({ success: revoked, message: revoked ? 'Session revoked' : 'Session not found' });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
   return router;
 }

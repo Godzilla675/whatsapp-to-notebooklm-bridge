@@ -1,7 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
-import fs from 'fs';
-import path from 'path';
 import EventEmitter from 'events';
 import { DatabaseManager } from '../../src/db/database.js';
 import { MappingRepository } from '../../src/db/mappingRepository.js';
@@ -16,8 +14,6 @@ import type { QueueWorker } from '../../src/notebooklm/queueWorker.js';
 import type { NotebookLmUploader } from '../../src/notebooklm/uploader.js';
 import type { Express } from 'express';
 
-const TEST_DB = path.resolve(process.cwd(), './data/test_auth_api.db');
-
 describe('Auth REST Endpoints & Protection (TDD)', () => {
   let dbManager: DatabaseManager;
   let authRepo: AuthRepository;
@@ -25,10 +21,7 @@ describe('Auth REST Endpoints & Protection (TDD)', () => {
   let bridge: BridgeController;
 
   beforeEach(() => {
-    if (fs.existsSync(TEST_DB)) {
-      fs.unlinkSync(TEST_DB);
-    }
-    dbManager = new DatabaseManager(TEST_DB);
+    dbManager = new DatabaseManager(':memory:');
     dbManager.init();
     const db = dbManager.getDb();
 
@@ -89,9 +82,6 @@ describe('Auth REST Endpoints & Protection (TDD)', () => {
   afterEach(() => {
     bridge.destroy();
     dbManager.close();
-    if (fs.existsSync(TEST_DB)) {
-      fs.unlinkSync(TEST_DB);
-    }
   });
 
   it('POST /api/auth/login - rejects wrong password with 401', async () => {
@@ -140,5 +130,42 @@ describe('Auth REST Endpoints & Protection (TDD)', () => {
       .set('Authorization', `Bearer ${session.token}`);
     expect(res.status).toBe(200);
     expect(res.body.authenticated).toBe(true);
+  });
+
+  it('POST /api/auth/sessions/revoke-all - revokes all sessions', async () => {
+    const s1 = authRepo.createSession('Device 1');
+    const s2 = authRepo.createSession('Device 2');
+    expect(authRepo.validateToken(s1.token)).toBe(true);
+    expect(authRepo.validateToken(s2.token)).toBe(true);
+
+    const res = await request(app)
+      .post('/api/auth/sessions/revoke-all')
+      .set('Authorization', `Bearer ${s1.token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+
+    expect(authRepo.validateToken(s1.token)).toBe(false);
+    expect(authRepo.validateToken(s2.token)).toBe(false);
+  });
+
+  it('DELETE /api/auth/sessions/:token - revokes specific session', async () => {
+    const s1 = authRepo.createSession('Device 1');
+    const s2 = authRepo.createSession('Device 2');
+
+    const res = await request(app)
+      .delete(`/api/auth/sessions/${s2.token}`)
+      .set('Authorization', `Bearer ${s1.token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+
+    expect(authRepo.validateToken(s1.token)).toBe(true);
+    expect(authRepo.validateToken(s2.token)).toBe(false);
+  });
+
+  it('Responses include standard security headers', async () => {
+    const res = await request(app).get('/api/auth/check');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(res.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
   });
 });

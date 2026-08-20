@@ -1,12 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import fs from 'fs';
-import path from 'path';
 import { DatabaseManager } from '../../src/db/database.js';
 import { MappingRepository } from '../../src/db/mappingRepository.js';
 import { UploadRepository } from '../../src/db/uploadRepository.js';
 import { SettingsRepository } from '../../src/db/settingsRepository.js';
-
-const TEST_DB_PATH = path.resolve(process.cwd(), './data/test_bridge.db');
 
 describe('Database & Repositories (TDD)', () => {
   let dbManager: DatabaseManager;
@@ -15,15 +11,7 @@ describe('Database & Repositories (TDD)', () => {
   let settingsRepo: SettingsRepository;
 
   beforeEach(() => {
-    if (fs.existsSync(TEST_DB_PATH)) {
-      fs.unlinkSync(TEST_DB_PATH);
-    }
-    const testDir = path.dirname(TEST_DB_PATH);
-    if (!fs.existsSync(testDir)) {
-      fs.mkdirSync(testDir, { recursive: true });
-    }
-
-    dbManager = new DatabaseManager(TEST_DB_PATH);
+    dbManager = new DatabaseManager(':memory:');
     dbManager.init();
     const db = dbManager.getDb();
 
@@ -34,9 +22,6 @@ describe('Database & Repositories (TDD)', () => {
 
   afterEach(() => {
     dbManager.close();
-    if (fs.existsSync(TEST_DB_PATH)) {
-      fs.unlinkSync(TEST_DB_PATH);
-    }
   });
 
   describe('MappingRepository', () => {

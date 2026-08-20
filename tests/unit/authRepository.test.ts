@@ -1,20 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import fs from 'fs';
-import path from 'path';
 import { DatabaseManager } from '../../src/db/database.js';
 import { AuthRepository } from '../../src/db/authRepository.js';
-
-const TEST_DB = path.resolve(process.cwd(), './data/test_auth.db');
 
 describe('AuthRepository (TDD)', () => {
   let dbManager: DatabaseManager;
   let authRepo: AuthRepository;
 
   beforeEach(() => {
-    if (fs.existsSync(TEST_DB)) {
-      fs.unlinkSync(TEST_DB);
-    }
-    dbManager = new DatabaseManager(TEST_DB);
+    dbManager = new DatabaseManager(':memory:');
     dbManager.init();
     const db = dbManager.getDb();
     authRepo = new AuthRepository(db, '159357258654');
@@ -22,9 +15,6 @@ describe('AuthRepository (TDD)', () => {
 
   afterEach(() => {
     dbManager.close();
-    if (fs.existsSync(TEST_DB)) {
-      fs.unlinkSync(TEST_DB);
-    }
   });
 
   it('should verify password correctly against master password', () => {

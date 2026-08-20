@@ -1,6 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import fs from 'fs';
-import path from 'path';
 import EventEmitter from 'events';
 import { DatabaseManager } from '../../src/db/database.js';
 import { MappingRepository } from '../../src/db/mappingRepository.js';
@@ -10,8 +8,6 @@ import { LogRepository } from '../../src/db/logRepository.js';
 import { BridgeController } from '../../src/bridge/bridgeController.js';
 import type { WhatsAppClient } from '../../src/whatsapp/client.js';
 import type { QueueWorker } from '../../src/notebooklm/queueWorker.js';
-
-const TEST_DB = path.resolve(process.cwd(), './data/test_bridge_ctrl.db');
 
 describe('BridgeController (TDD)', () => {
   let dbManager: DatabaseManager;
@@ -24,10 +20,7 @@ describe('BridgeController (TDD)', () => {
   let bridge: BridgeController;
 
   beforeEach(() => {
-    if (fs.existsSync(TEST_DB)) {
-      fs.unlinkSync(TEST_DB);
-    }
-    dbManager = new DatabaseManager(TEST_DB);
+    dbManager = new DatabaseManager(':memory:');
     dbManager.init();
     const db = dbManager.getDb();
 
@@ -62,9 +55,6 @@ describe('BridgeController (TDD)', () => {
   afterEach(() => {
     bridge.destroy();
     dbManager.close();
-    if (fs.existsSync(TEST_DB)) {
-      fs.unlinkSync(TEST_DB);
-    }
   });
 
   it('should automatically queue incoming PDF if active mapping exists for the group', async () => {

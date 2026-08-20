@@ -7,7 +7,7 @@ import { SettingsRepository } from '../db/settingsRepository.js';
 import { LogRepository } from '../db/logRepository.js';
 import { WhatsAppClient } from '../whatsapp/client.js';
 import { QueueWorker } from '../notebooklm/queueWorker.js';
-import { computeFileHash, matchesFilenameFilter, PdfMessageMetadata } from '../whatsapp/messageParser.js';
+import { computeFileHash, computeFileHashFromFile, matchesFilenameFilter, PdfMessageMetadata } from '../whatsapp/messageParser.js';
 import { UploadRecord } from '../types.js';
 
 export interface BridgeControllerOptions {
@@ -58,6 +58,7 @@ export class BridgeController extends EventEmitter {
     this.whatsappClient.off('status', this.onStatusBound);
     this.queueWorker.off('job_completed', this.onJobCompletedBound);
     this.queueWorker.off('job_failed', this.onJobFailedBound);
+    this.removeAllListeners();
   }
 
   private handleWhatsAppStatus(status: unknown): void {
@@ -69,86 +70,99 @@ export class BridgeController extends EventEmitter {
     buffer: Buffer;
     groupName?: string;
   }): Promise<void> {
-    const { metadata, buffer, groupName } = data;
-    const resolvedGroupName = groupName || metadata.groupId;
+    try {
+      const { metadata, buffer, groupName } = data;
+      const resolvedGroupName = groupName || metadata.groupId;
 
-    this.logRepo.log(
-      'info',
-      'whatsapp',
-      `PDF received in ${resolvedGroupName}: ${metadata.fileName} (${(metadata.fileSize / 1024).toFixed(1)} KB)`
-    );
-
-    // 1. Check mapping
-    const mapping = this.mappingRepo.findByGroupId(metadata.groupId);
-    if (!mapping) {
       this.logRepo.log(
-        'debug',
-        'bridge',
-        `No mapping configured for group ${resolvedGroupName} (${metadata.groupId}). Skipping auto-upload.`
+        'info',
+        'whatsapp',
+        `PDF received in ${resolvedGroupName}: ${metadata.fileName} (${(metadata.fileSize / 1024).toFixed(1)} KB)`
       );
-      return;
-    }
 
-    if (!mapping.is_active || !mapping.auto_upload) {
+      // 1. Check mapping
+      const mapping = this.mappingRepo.findByGroupId(metadata.groupId);
+      if (!mapping) {
+        this.logRepo.log(
+          'debug',
+          'bridge',
+          `No mapping configured for group ${resolvedGroupName} (${metadata.groupId}). Skipping auto-upload.`
+        );
+        return;
+      }
+
+      if (!mapping.is_active || !mapping.auto_upload) {
+        this.logRepo.log(
+          'info',
+          'bridge',
+          `Mapping for ${resolvedGroupName} is inactive or auto-upload is disabled. Skipping.`
+        );
+        return;
+      }
+
+      // 2. Check filename filter regex
+      if (!matchesFilenameFilter(metadata.fileName, mapping.filename_filter)) {
+        this.logRepo.log(
+          'info',
+          'bridge',
+          `File ${metadata.fileName} filtered out by pattern: ${mapping.filename_filter}`
+        );
+        return;
+      }
+
+      // 3. Compute deduplication hash (from buffer or disk file)
+      let fileHash: string;
+      if (buffer && buffer.length > 0) {
+        fileHash = computeFileHash(buffer);
+      } else if (metadata.filePath && fs.existsSync(metadata.filePath)) {
+        fileHash = await computeFileHashFromFile(metadata.filePath);
+      } else {
+        fileHash = `${metadata.messageId}_${metadata.fileName}`;
+      }
+
+      const existing = this.uploadRepo.findByHashAndGroup(fileHash, metadata.groupId);
+      if (existing) {
+        this.logRepo.log(
+          'info',
+          'bridge',
+          `File ${metadata.fileName} already processed in group ${resolvedGroupName} (Hash: ${fileHash.substring(0, 8)}). Skipping duplicate.`
+        );
+        return;
+      }
+
+      // 4. Create upload record in database
+      const record = this.uploadRepo.create({
+        file_name: metadata.fileName,
+        file_hash: fileHash,
+        file_size: metadata.fileSize,
+        source_group_id: metadata.groupId,
+        source_group_name: resolvedGroupName,
+        sender_name: metadata.senderName,
+        target_notebook_id: mapping.notebook_id,
+        file_path: metadata.filePath,
+      });
+
       this.logRepo.log(
         'info',
         'bridge',
-        `Mapping for ${resolvedGroupName} is inactive or auto-upload is disabled. Skipping.`
+        `Queued upload for ${metadata.fileName} -> NotebookLM Notebook: ${mapping.notebook_name} (${mapping.notebook_id})`
       );
-      return;
+
+      this.emit('upload_queued', record);
+      this.queueWorker.trigger();
+
+      // 5. Send Webhook notification asynchronously
+      this.sendWebhookNotification({
+        event: 'upload_queued',
+        fileName: metadata.fileName,
+        group: resolvedGroupName,
+        notebook: mapping.notebook_name,
+        notebookId: mapping.notebook_id,
+      }).catch(() => {});
+    } catch (err: any) {
+      this.logRepo.log('error', 'bridge', `Error processing received PDF: ${err.message}`);
+      console.error('[BridgeController] Error in handlePdfReceived:', err);
     }
-
-    // 2. Check filename filter regex
-    if (!matchesFilenameFilter(metadata.fileName, mapping.filename_filter)) {
-      this.logRepo.log(
-        'info',
-        'bridge',
-        `File ${metadata.fileName} filtered out by pattern: ${mapping.filename_filter}`
-      );
-      return;
-    }
-
-    // 3. Check deduplication hash
-    const fileHash = computeFileHash(buffer);
-    const existing = this.uploadRepo.findByHashAndGroup(fileHash, metadata.groupId);
-    if (existing) {
-      this.logRepo.log(
-        'info',
-        'bridge',
-        `File ${metadata.fileName} already processed in group ${resolvedGroupName} (Hash: ${fileHash.substring(0, 8)}). Skipping duplicate.`
-      );
-      return;
-    }
-
-    // 4. Create upload record
-    const record = this.uploadRepo.create({
-      file_name: metadata.fileName,
-      file_hash: fileHash,
-      file_size: metadata.fileSize,
-      source_group_id: metadata.groupId,
-      source_group_name: resolvedGroupName,
-      sender_name: metadata.senderName,
-      target_notebook_id: mapping.notebook_id,
-      file_path: metadata.filePath,
-    });
-
-    this.logRepo.log(
-      'info',
-      'bridge',
-      `Queued upload for ${metadata.fileName} -> NotebookLM Notebook: ${mapping.notebook_name} (${mapping.notebook_id})`
-    );
-
-    this.emit('upload_queued', record);
-    this.queueWorker.trigger();
-
-    // 5. Send Webhook notification if configured
-    this.sendWebhookNotification({
-      event: 'upload_queued',
-      fileName: metadata.fileName,
-      group: resolvedGroupName,
-      notebook: mapping.notebook_name,
-      notebookId: mapping.notebook_id,
-    });
   }
 
   private handleJobCompleted(item: UploadRecord): void {
@@ -164,7 +178,7 @@ export class BridgeController extends EventEmitter {
       fileName: item.file_name,
       group: item.source_group_name,
       notebookId: item.target_notebook_id,
-    });
+    }).catch(() => {});
   }
 
   private handleJobFailed(item: UploadRecord): void {
@@ -181,7 +195,7 @@ export class BridgeController extends EventEmitter {
       group: item.source_group_name,
       notebookId: item.target_notebook_id,
       error: item.error_message || 'Unknown error',
-    });
+    }).catch(() => {});
   }
 
   public manualUpload(
@@ -216,6 +230,9 @@ export class BridgeController extends EventEmitter {
     return record;
   }
 
+  /**
+   * Periodically cleans up old downloaded PDF files with robust per-file error handling
+   */
   public cleanupOldFiles(daysRetention: number, downloadsDir: string): number {
     if (!fs.existsSync(downloadsDir) || daysRetention <= 0) return 0;
 
@@ -226,15 +243,20 @@ export class BridgeController extends EventEmitter {
     try {
       const files = fs.readdirSync(downloadsDir);
       for (const file of files) {
-        const fullPath = path.join(downloadsDir, file);
-        const stat = fs.statSync(fullPath);
-        if (stat.isFile() && now - stat.mtimeMs > maxAgeMs) {
-          fs.unlinkSync(fullPath);
-          deletedCount++;
+        try {
+          const fullPath = path.join(downloadsDir, file);
+          const stat = fs.statSync(fullPath);
+          if (stat.isFile() && now - stat.mtimeMs > maxAgeMs) {
+            fs.unlinkSync(fullPath);
+            deletedCount++;
+          }
+        } catch (fileErr: any) {
+          // Ignore individual locked/busy files on Windows and continue
+          console.warn(`[BridgeController] Could not delete old file ${file}: ${fileErr.message}`);
         }
       }
-    } catch (err) {
-      console.error('Error during cleanupOldFiles:', err);
+    } catch (err: any) {
+      console.error('[BridgeController] Error during cleanupOldFiles:', err.message);
     }
 
     return deletedCount;
@@ -253,9 +275,10 @@ export class BridgeController extends EventEmitter {
           timestamp: new Date().toISOString(),
           app: 'WhatsApp-NotebookLM-Bridge',
         }),
+        signal: AbortSignal.timeout(10000), // 10s timeout
       });
-    } catch (err) {
-      console.error('Failed to dispatch webhook notification:', err);
+    } catch (err: any) {
+      console.warn(`[BridgeController] Failed to dispatch webhook notification to ${webhookUrl}: ${err.message}`);
     }
   }
 }

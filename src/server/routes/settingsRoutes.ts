@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { SettingsRepository } from '../../db/settingsRepository.js';
 import { NotebookLmUploader } from '../../notebooklm/uploader.js';
-import { validateGoogleCookies } from '../../notebooklm/browserSession.js';
+import { validateGoogleCookies, diagnoseGoogleCookies } from '../../notebooklm/browserSession.js';
 import { TunnelManager } from '../../tunnel/tunnelManager.js';
 
 export function createSettingsRoutes(deps: {
@@ -22,6 +22,7 @@ export function createSettingsRoutes(deps: {
         app_password_configured: !!all.app_password,
         google_cookies_configured: cookies.length > 0,
         google_cookies_valid: validateGoogleCookies(cookies),
+        google_cookies_diagnosis: diagnoseGoogleCookies(cookies),
         has_storage_session: deps.uploader.getSessionManager().hasSession(),
         public_tunnel_url: tunnelUrl,
         tunnel_active: deps.tunnelManager?.isRunning() ?? !!tunnelUrl,

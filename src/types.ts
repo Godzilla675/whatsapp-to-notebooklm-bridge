@@ -59,10 +59,12 @@ export interface UploadRecord {
   completed_at?: string | null;
 }
 
+export type LogCategory = 'whatsapp' | 'notebooklm' | 'bridge' | 'server' | 'system' | 'tunnel';
+
 export interface SystemLog {
   id: number;
   level: 'info' | 'warn' | 'error' | 'debug';
-  category: 'whatsapp' | 'notebooklm' | 'bridge' | 'server' | 'system';
+  category: LogCategory;
   message: string;
   details?: string | null;
   timestamp: string;
